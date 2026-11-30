@@ -3,7 +3,7 @@ import '../services/camara_service.dart';
 import 'home_screen.dart';
 
 const _kGreen = Color(0xFF4F8F63);
-const _kYellow = Color(0xFFE3C34B);
+const _kLaranja = Color(0xFFFFA725);
 
 const _tipoLabels = {
   'PEC': 'Proposta de Emenda à Constituição',
@@ -444,18 +444,25 @@ class _FilterSheetState extends State<_FilterSheet> {
                       width: double.infinity,
                       child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: _kYellow,
-                          foregroundColor: Colors.black,
+                          backgroundColor: _kLaranja,
+                          foregroundColor: Colors.black87,
                           elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(4),
                           ),
                         ),
                         onPressed: _aplicar,
                         child: const Text(
                           'APLICAR FILTROS',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ),
