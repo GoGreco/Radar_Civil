@@ -144,9 +144,28 @@ class _FilterSheetState extends State<_FilterSheet> {
       tipos = resultados[0] as List<String>;
       anos = resultados[1] as List<String>;
       temas = resultados[2] as List<Map<String, String>>;
-      situacoes = resultados[3] as List<Map<String, String>>;
+
+      // Ordena as situações em ordem alfabética (ignorando acentos e maiúsculas)
+      situacoes = List<Map<String, String>>.from(
+        resultados[3] as List<Map<String, String>>,
+      )..sort((a, b) => _normalizar(a['nome'] ?? '')
+          .compareTo(_normalizar(b['nome'] ?? '')));
+
       _carregando = false;
     });
+  }
+
+  /// Remove acentos e converte para minúsculas, para que a ordenação
+  /// alfabética não seja afetada por letras acentuadas ou maiúsculas.
+  String _normalizar(String texto) {
+    const comAcento = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
+    const semAcento = 'aaaaaeeeeiiiiooooouuuucn';
+
+    var resultado = texto.toLowerCase();
+    for (var i = 0; i < comAcento.length; i++) {
+      resultado = resultado.replaceAll(comAcento[i], semAcento[i]);
+    }
+    return resultado;
   }
 
   List<_FiltroAtivo> get _filtrosAtivos {
