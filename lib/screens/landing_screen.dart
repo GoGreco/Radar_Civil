@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'about_screen.dart';
 import 'home_screen.dart';
 
@@ -36,50 +37,70 @@ class LandingScreen extends StatelessWidget {
         child: Column(
           children: [
             const _Cabecalho(),
-            Expanded(
-              child: Stack(
+            Container(
+              width: double.infinity,
+              color: _kGreen,
+              child: Column(
                 children: [
-                  const Positioned.fill(
-                    child: CustomPaint(painter: _OndaPainter()),
+                  const SizedBox(height: 32),
+                  const _Titulo(),
+                  const SizedBox(height: 28),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _PortaCard(
+                                icone: 'assets/images/icon_senado.png',
+                                rotulo: 'Senado\nFederal',
+                                onTap: () =>
+                                    _abrirFeed(context, senado: true),
+                              ),
+                              const _LinhaPontilhada(),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _PortaCard(
+                                icone: 'assets/images/icon_camara.png',
+                                rotulo: 'Câmara dos\nDeputados',
+                                onTap: () =>
+                                    _abrirFeed(context, senado: false),
+                              ),
+                              const _LinhaPontilhada(),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  Column(
+                  const SizedBox(height: 4),
+                  Row(
                     children: [
-                      const SizedBox(height: 32),
-                      const _Titulo(),
-                      const SizedBox(height: 28),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  _PortaCard(
-                                    icone: Icons.balance,
-                                    rotulo: 'Senado\nFederal',
-                                    onTap: () =>
-                                        _abrirFeed(context, senado: true),
-                                  ),
-                                  const _LinhaPontilhada(),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                children: [
-                                  _PortaCard(
-                                    icone: Icons.history_edu,
-                                    rotulo: 'Câmara dos\nDeputados',
-                                    onTap: () =>
-                                        _abrirFeed(context, senado: false),
-                                  ),
-                                  const _LinhaPontilhada(),
-                                ],
-                              ),
-                            ),
-                          ],
+                      Expanded(
+                        child: Center(
+                          child: SvgPicture.asset(
+                            'assets/images/arco_esquerdo.svg',
+                            width: 200,
+                            height: 46,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: SvgPicture.asset(
+                            'assets/images/arco_direito.svg',
+                            width: 200,
+                            height: 46,
+                            fit: BoxFit.contain,
+                          ),
                         ),
                       ),
                     ],
@@ -87,6 +108,7 @@ class LandingScreen extends StatelessWidget {
                 ],
               ),
             ),
+            const Expanded(child: SizedBox()),
             SafeArea(
               top: false,
               child: Padding(
@@ -112,23 +134,7 @@ class _Cabecalho extends StatelessWidget {
       width: double.infinity,
       color: _kGreenEscuro,
       padding: const EdgeInsets.symmetric(vertical: 18),
-      child: const Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.chevron_left, color: Colors.white, size: 26),
-          SizedBox(width: 2),
-          Text(
-            'C',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-          SizedBox(width: 2),
-          Icon(Icons.chevron_right, color: Colors.white, size: 26),
-        ],
-      ),
+      child: Image.asset('assets/images/logo.png', height: 24),
     );
   }
 }
@@ -165,7 +171,7 @@ class _Titulo extends StatelessWidget {
 }
 
 class _PortaCard extends StatelessWidget {
-  final IconData icone;
+  final String icone;
   final String rotulo;
   final VoidCallback onTap;
 
@@ -189,7 +195,7 @@ class _PortaCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icone, color: Colors.white, size: 30),
+            Image.asset(icone, height: 30),
             const SizedBox(height: 12),
             Text(
               rotulo,
@@ -273,48 +279,4 @@ class _BotaoComoFunciona extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Pinta a área verde com dois recortes em formato de cúpula na base,
-/// alinhados com os cartões de cada "porta" — como se a luz passasse por
-/// baixo delas até o chão branco.
-class _OndaPainter extends CustomPainter {
-  const _OndaPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = _kGreen;
-
-    const alturaCupula = 46.0;
-    final larguraCupula = size.width * 0.3;
-    final centroEsquerdo = size.width * 0.27;
-    final centroDireito = size.width * 0.73;
-    final base = size.height;
-
-    final path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, base)
-      ..lineTo(centroDireito + larguraCupula / 2, base)
-      ..quadraticBezierTo(
-        centroDireito,
-        base - alturaCupula,
-        centroDireito - larguraCupula / 2,
-        base,
-      )
-      ..lineTo(centroEsquerdo + larguraCupula / 2, base)
-      ..quadraticBezierTo(
-        centroEsquerdo,
-        base - alturaCupula,
-        centroEsquerdo - larguraCupula / 2,
-        base,
-      )
-      ..lineTo(0, base)
-      ..close();
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _OndaPainter oldDelegate) => false;
 }
