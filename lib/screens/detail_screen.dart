@@ -1,15 +1,205 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/post.dart';
+import '../models/situacao.dart';
 import '../services/saved_posts_service.dart';
 import '../widgets/app_drawer.dart';
+import 'saved_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
+// Cores iguais às da tela inicial (home_screen.dart / post_card.dart)
 const _kGreen = Color(0xFF4F8F63);
-const _kYellow = Color(0xFFE3C34B);
+const _kLaranja = Color(0xFFFFA725);
+const _kHashtag = Color(0xFF899994);
+
+/// Em telas largas (tablet, web, desktop) o conteúdo fica centralizado com
+/// esta largura máxima, igual ao feed da home.
+const _kLarguraMaxima = 640.0;
+
+/// Largura (em dp) abaixo da qual a tela usa medidas mais compactas.
+const _kLarguraCompacta = 360.0;
+
+const _kFonteTexto = 14.0; // tamanho único do texto do PDF
+const _kAlturaLinha = 1.25; // espaçamento entre linhas
+
+// ── Data ──────────────────────────────────────────────────────────────────
+
+const _kMeses = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+];
+
+/// Converte datas da API (ex.: "2020-03-10T14:30" ou "2020-03-10") em
+/// "10 de março de 2020", sem a hora.
+///
+/// - Data vazia: devolve [vazio].
+/// - Formato não reconhecido: devolve o texto original, sem quebrar.
+String _formatarData(String bruto, {String vazio = 'Sem data'}) {
+  final texto = bruto.trim();
+  if (texto.isEmpty) return vazio;
+
+  String? ano;
+  int? mes;
+  int? dia;
+
+  final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(texto);
+  final br = RegExp(r'^(\d{2})/(\d{2})/(\d{4})').firstMatch(texto);
+
+  if (iso != null) {
+    ano = iso.group(1);
+    mes = int.parse(iso.group(2)!);
+    dia = int.parse(iso.group(3)!);
+  } else if (br != null) {
+    dia = int.parse(br.group(1)!);
+    mes = int.parse(br.group(2)!);
+    ano = br.group(3);
+  }
+
+  if (ano == null || mes == null || dia == null || mes < 1 || mes > 12) {
+    return texto;
+  }
+  return '$dia de ${_kMeses[mes - 1]} de $ano';
+}
+
+// ── Situação (com novas tentativas) ───────────────────────────────────────
+
+/// Primeiro usa o cache da home; se a situação não veio (a requisição pode
+/// ter falhado ou estourado o tempo quando muitos cards carregam juntos),
+/// busca de novo até 3 vezes.
+Future<DetalhesProposicao> _buscarSituacao(int proposicaoId) async {
+  try {
+    final base = await Post.buscarDetalhes(proposicaoId);
+    if ((base.descricaoSituacao ?? '').trim().isNotEmpty) return base;
+  } catch (_) {}
+
+  for (var tentativa = 0; tentativa < 3; tentativa++) {
+    try {
+      final resp = await http
+          .get(Uri.parse(
+            'https://dadosabertos.camara.leg.br/api/v2/proposicoes/$proposicaoId',
+          ))
+          .timeout(const Duration(seconds: 15));
+
+      if (resp.statusCode == 200) {
+        final dados = jsonDecode(resp.body)['dados'];
+        final status = dados['statusProposicao'];
+
+        var descricao = (status?['descricaoSituacao'] as String?)?.trim();
+        if (descricao == null || descricao.isEmpty) {
+          descricao = (status?['descricaoTramitacao'] as String?)?.trim();
+        }
+
+        if (descricao != null && descricao.isNotEmpty) {
+          return DetalhesProposicao(
+            urlInteiroTeor: dados['urlInteiroTeor'] as String?,
+            descricaoSituacao: descricao,
+            codSituacao: status?['codSituacao']?.toString(),
+          );
+        }
+        break; // a API respondeu, mas esse projeto não tem situação
+      }
+    } catch (_) {}
+
+    await Future.delayed(Duration(seconds: 1 + tentativa));
+  }
+
+  return DetalhesProposicao();
+}
+
+// ── Autores (todos, não só os 3 principais) ───────────────────────────────
+
+class _AutorRef {
+  final String nome;
+  final String uri;
+
+  const _AutorRef(this.nome, this.uri);
+
+  /// Id do deputado, quando o autor é um deputado (e não um órgão/comissão).
+  String? get deputadoId =>
+      RegExp(r'/deputados/(\d+)').firstMatch(uri)?.group(1);
+}
+
+final Map<int, Future<List<_AutorRef>>> _listaAutoresCache = {};
+final Map<String, Future<Autor?>> _deputadoCache = {};
+
+Future<List<_AutorRef>> _buscarTodosAutores(int proposicaoId) {
+  return _listaAutoresCache.putIfAbsent(
+    proposicaoId,
+    () => _carregarTodosAutores(proposicaoId),
+  );
+}
+
+Future<List<_AutorRef>> _carregarTodosAutores(int proposicaoId) async {
+  try {
+    final resp = await http
+        .get(Uri.parse(
+          'https://dadosabertos.camara.leg.br/api/v2/proposicoes/$proposicaoId/autores',
+        ))
+        .timeout(const Duration(seconds: 15));
+
+    if (resp.statusCode != 200) {
+      _listaAutoresCache.remove(proposicaoId);
+      return [];
+    }
+
+    final List lista = (jsonDecode(resp.body)['dados'] as List?) ?? [];
+
+    final ordenados = List.of(lista)
+      ..sort((a, b) => ((a['ordemAssinatura'] ?? 999) as int)
+          .compareTo((b['ordemAssinatura'] ?? 999) as int));
+
+    return ordenados
+        .map<_AutorRef>((a) => _AutorRef(
+              (a['nome'] ?? 'Autor desconhecido').toString(),
+              (a['uri'] ?? '').toString(),
+            ))
+        .toList();
+  } catch (_) {
+    _listaAutoresCache.remove(proposicaoId);
+    return [];
+  }
+}
+
+/// Busca foto e partido do deputado. Só é chamado quando o card do autor
+/// aparece na tela (o carrossel é preguiçoso), evitando dezenas de
+/// requisições de uma vez quando o projeto tem muitos autores.
+Future<Autor?> _buscarDeputado(String deputadoId) {
+  return _deputadoCache.putIfAbsent(deputadoId, () async {
+    try {
+      final resp = await http
+          .get(Uri.parse(
+            'https://dadosabertos.camara.leg.br/api/v2/deputados/$deputadoId',
+          ))
+          .timeout(const Duration(seconds: 15));
+
+      if (resp.statusCode == 200) {
+        final status = jsonDecode(resp.body)['dados']['ultimoStatus'];
+        return Autor(
+          nome: (status['nome'] ?? '').toString(),
+          siglaPartido: (status['siglaPartido'] ?? '').toString(),
+          fotoUrl: status['urlFoto']?.toString(),
+        );
+      }
+    } catch (_) {}
+    _deputadoCache.remove(deputadoId);
+    return null;
+  });
+}
 
 const _kFonteTexto = 14.0; // tamanho único do texto do PDF
 const _kAlturaLinha = 1.25; // espaçamento entre linhas
@@ -27,6 +217,49 @@ class _DetailScreenState extends State<DetailScreen> {
   Post get post => widget.post;
 
   late final Future<List<PdfParagrafo>> _futureTexto = _buscarTextoPdf();
+  late final Future<List<_AutorRef>> _futureAutores =
+      _buscarTodosAutores(post.id);
+  late final Future<DetalhesProposicao> _futureDetalhes =
+      _buscarSituacao(post.id);
+
+  // ── Botão "ir para o final" ────────────────────────────────────────────
+  final ScrollController _scroll = ScrollController();
+  final ValueNotifier<bool> _mostrarSetaFim = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _mostrarSetaFim.dispose();
+    super.dispose();
+  }
+
+  /// Mostra a seta enquanto ainda falta rolar bastante até o final.
+  void _atualizarSetaFim() {
+    final mostrar = _scroll.hasClients && _scroll.position.extentAfter > 200;
+    if (mostrar != _mostrarSetaFim.value) _mostrarSetaFim.value = mostrar;
+  }
+
+  Future<void> _irParaOFim() async {
+    if (!_scroll.hasClients) return;
+    await _scroll.animateTo(
+      _scroll.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  /// Incrementa ao voltar da tela de salvos, para o botão de salvar reler
+  /// se este projeto continua salvo.
+  int _versaoSalvos = 0;
+
+  Future<void> _abrirSalvos() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const SavedScreen()),
+    );
+    if (!mounted) return;
+    setState(() => _versaoSalvos++);
+  }
 
   /// Busca o urlInteiroTeor via API e abre no navegador padrão do sistema.
   Future<void> _abrirOriginal() async {
@@ -73,11 +306,28 @@ class _DetailScreenState extends State<DetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final compacto = MediaQuery.sizeOf(context).width < _kLarguraCompacta;
+    final margemLateral = compacto ? 12.0 : 16.0;
+    final paddingCard = compacto ? 16.0 : 20.0;
+
+    return NotificationListener<Notification>(
+      // Reavalia a seta ao rolar e quando o conteúdo muda de tamanho
+      // (por exemplo, quando o texto do PDF termina de carregar).
+      onNotification: (n) {
+        if (n is ScrollNotification || n is ScrollMetricsNotification) {
+          _atualizarSetaFim();
+        }
+        return false;
+      },
+      child: Scaffold(
+      backgroundColor: _kGreen,
       endDrawer: const AppDrawer(),
       appBar: AppBar(
         automaticallyImplyLeading: false,
         backgroundColor: _kGreen,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: true,
         leadingWidth: 96,
         leading: Builder(
@@ -104,238 +354,285 @@ class _DetailScreenState extends State<DetailScreen> {
             letterSpacing: 1,
           ),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.bookmark),
+            tooltip: 'Salvos',
+            onPressed: _abrirSalvos,
+          ),
+          const SizedBox(width: 4),
+        ],
       ),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Autores (scroll horizontal) ───────────────────────────────
-            Container(
-              width: double.infinity,
-              color: _kGreen,
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: FutureBuilder<AutoresInfo>(
-                future: Post.buscarAutoresPrincipais(post.id),
-                builder: (context, snapshot) {
-                  if (!snapshot.hasData) {
-                    return const SizedBox(
-                      height: 130,
-                      child: Center(
-                        child: CircularProgressIndicator(color: Colors.white),
-                      ),
-                    );
-                  }
-
-                  final info = snapshot.data!;
-
-                  if (info.principais.isEmpty) {
-                    return const _AutorFallback();
-                  }
-
-                  return Column(
-                    children: [
-                      SizedBox(
-                        height: 130,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          itemCount: info.principais.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(width: 12),
-                          itemBuilder: (_, index) =>
-                              _AutorCard(autor: info.principais[index]),
-                        ),
-                      ),
-                      if (info.total > info.principais.length) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          '+${info.total - info.principais.length} autores',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ],
-                  );
-                },
-              ),
-            ),
-
-            // ── Corpo ────────────────────────────────────────────────────
-            Container(
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+      floatingActionButton: ValueListenableBuilder<bool>(
+        valueListenable: _mostrarSetaFim,
+        builder: (context, mostrar, child) => AnimatedOpacity(
+          opacity: mostrar ? 1 : 0,
+          duration: const Duration(milliseconds: 200),
+          child: IgnorePointer(ignoring: !mostrar, child: child),
+        ),
+        child: FloatingActionButton.small(
+          heroTag: null,
+          backgroundColor: _kLaranja,
+          foregroundColor: Colors.black87,
+          elevation: 2,
+          tooltip: 'Ir para o final',
+          onPressed: _irParaOFim,
+          child: const Icon(Icons.keyboard_arrow_down, size: 28),
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _kLarguraMaxima),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Situação + salvar
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FutureBuilder<DetalhesProposicao>(
-                          future: Post.buscarDetalhes(post.id),
-                          builder: (context, snapshot) {
-                            final situacao = snapshot.data?.descricaoSituacao;
-                            if (situacao == null || situacao.isEmpty) {
-                              return const SizedBox.shrink();
-                            }
-                            return _SituacaoBadge(situacao: situacao);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      _SalvarButton(post: post),
-                    ],
-                  ),
+                  // ── Autores (carrossel com todos) ────────────────────
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 16),
+                    child: FutureBuilder<List<_AutorRef>>(
+                      future: _futureAutores,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const SizedBox(
+                            height: 130,
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                              ),
+                            ),
+                          );
+                        }
 
-                  const SizedBox(height: 16),
+                        final autores = snapshot.data ?? const <_AutorRef>[];
 
-                  Text(
-                    post.title,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF1A1A1A),
+                        if (autores.isEmpty) {
+                          return const _AutorFallback();
+                        }
+
+                        return _AutoresCarrossel(
+                          autores: autores,
+                          margemLateral: margemLateral,
+                        );
+                      },
                     ),
                   ),
 
-                  const SizedBox(height: 18),
-
-                  // Texto extraído do PDF
-                  FutureBuilder<List<PdfParagrafo>>(
-                    future: _futureTexto,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-
-                      if (snapshot.hasError) {
-                        return Text(
-                          'Não foi possível carregar o texto original.',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.red.shade700,
-                          ),
-                        );
-                      }
-
-                      final paragrafos = snapshot.data ?? [];
-                      if (paragrafos.isEmpty) {
-                        return const Text('Texto original não disponível.');
-                      }
-
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final p in paragrafos)
-                            Padding(
-                              padding: EdgeInsets.only(
-                                left: p.indent,
-                                top: p.spaceBefore,
+                  // ── Caixa branca com o conteúdo ──────────────────────
+                  Container(
+                    margin: EdgeInsets.fromLTRB(
+                      margemLateral,
+                      0,
+                      margemLateral,
+                      24,
+                    ),
+                    padding: EdgeInsets.all(paddingCard),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black12,
+                          blurRadius: 8,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Situação + ver original + salvar
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FutureBuilder<DetalhesProposicao>(
+                                future: _futureDetalhes,
+                                builder: (context, snapshot) {
+                                  final detalhes = snapshot.data;
+                                  final situacao = detalhes?.descricaoSituacao;
+                                  if (situacao == null || situacao.isEmpty) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return _SituacaoBadge(
+                                    situacao: situacao,
+                                    codSituacao: detalhes?.codSituacao,
+                                  );
+                                },
                               ),
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: Text.rich(
-                                  TextSpan(children: p.spans),
-                                  textAlign: p.align,
+                            ),
+                            const SizedBox(width: 10),
+                            _BotaoIconeCircular(
+                              icone: Icons.north_east,
+                              tooltip: 'Ver original',
+                              onPressed: _abrirOriginal,
+                            ),
+                            const SizedBox(width: 6),
+                            _SalvarButton(
+                              key: ValueKey('salvar-${post.id}-$_versaoSalvos'),
+                              post: post,
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 18),
+
+                        Text(
+                          post.title,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: const Color(0xFF1A1A1A),
+                          ),
+                        ),
+
+                        const SizedBox(height: 18),
+
+                        // Texto extraído do PDF (formatação mantida)
+                        FutureBuilder<List<PdfParagrafo>>(
+                          future: _futureTexto,
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              );
+                            }
+
+                            if (snapshot.hasError) {
+                              return Text(
+                                'Não foi possível carregar o texto original.',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: Colors.red.shade700,
+                                ),
+                              );
+                            }
+
+                            final paragrafos = snapshot.data ?? [];
+                            if (paragrafos.isEmpty) {
+                              return const Text(
+                                'Texto original não disponível.',
+                              );
+                            }
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final p in paragrafos)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      left: p.indent,
+                                      top: p.spaceBefore,
+                                    ),
+                                    child: SizedBox(
+                                      width: double.infinity,
+                                      child: Text.rich(
+                                        TextSpan(children: p.spans),
+                                        textAlign: p.align,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        // Hashtags
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 2,
+                          children: [
+                            if (post.tipo.isNotEmpty) _HashtagText(post.tipo),
+                            if (post.ano.isNotEmpty) _HashtagText(post.ano),
+                          ],
+                        ),
+
+                        const SizedBox(height: 18),
+
+                        // Data + Voltar
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _formatarData(post.date, vazio: 'Data não informada'),
+                                style: const TextStyle(
+                                  fontStyle: FontStyle.italic,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.black87,
                                 ),
                               ),
                             ),
-                        ],
-                      );
-                    },
-                  ),
+                            const SizedBox(width: 12),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                backgroundColor: _kHashtag,
+                                foregroundColor: Colors.black87,
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 32,
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                              ),
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text(
+                                'Voltar',
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
+                        ),
 
-                  const SizedBox(height: 16),
+                        const SizedBox(height: 28),
 
-                  // Hashtags
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      if (post.tipo.isNotEmpty) _HashtagText(post.tipo),
-                      if (post.ano.isNotEmpty) _HashtagText(post.ano),
-                    ],
-                  ),
-
-                  const SizedBox(height: 22),
-
-                  // Data + Voltar
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          post.date.isEmpty ? "Data não informada" : post.date,
-                          style: const TextStyle(
-                            fontStyle: FontStyle.italic,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
+                        // Ver Original
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _kLaranja,
+                              foregroundColor: Colors.black87,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            onPressed: _abrirOriginal,
+                            child: const Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  'Ver Original',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                                SizedBox(width: 6),
+                                Icon(Icons.north_east, size: 16),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          backgroundColor: Colors.grey.shade200,
-                          foregroundColor: Colors.black87,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 10,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text(
-                          "Voltar",
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 22),
-
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _kYellow,
-                        foregroundColor: Colors.black,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: _abrirOriginal,
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            "Ver Original",
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          SizedBox(width: 6),
-                          Icon(Icons.north_east, size: 16),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          ],
+          ),
         ),
       ),
+    ),
     );
   }
 }
@@ -462,62 +759,169 @@ TextStyle _estilo(TextWord w) {
 
 // ── Widgets auxiliares ────────────────────────────────────────────────────
 
-class _AutorCard extends StatelessWidget {
-  final Autor autor;
+/// Carrossel horizontal com TODOS os autores do projeto.
+/// Funciona com toque, mouse (arrastar) e trackpad.
+class _AutoresCarrossel extends StatelessWidget {
+  final List<_AutorRef> autores;
+  final double margemLateral;
 
-  const _AutorCard({required this.autor});
+  const _AutoresCarrossel({
+    required this.autores,
+    required this.margemLateral,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final temFoto = autor.fotoUrl != null && autor.fotoUrl!.isNotEmpty;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Mostra ~3 cards por vez, com limites para telas pequenas/grandes.
+        final larguraCard = (constraints.maxWidth / 3.2).clamp(96.0, 132.0);
+        final fotoLargura = larguraCard - 16;
+        final fotoAltura = fotoLargura * 1.1;
 
-    return SizedBox(
-      width: 90,
-      child: Column(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: temFoto
-                ? Image.network(
-                    autor.fotoUrl!,
-                    width: 90,
-                    height: 90,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const _AutorFotoFallback(),
-                  )
-                : const _AutorFotoFallback(),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            autor.nome.toUpperCase(),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
+        final escala = MediaQuery.textScalerOf(context);
+        final alturaTextos = escala.scale(11) * 1.4 + escala.scale(11) * 1.4;
+        final alturaCard = 8 + fotoAltura + 6 + alturaTextos + 10;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            SizedBox(
+              height: alturaCard,
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(
+                  dragDevices: {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.mouse,
+                    PointerDeviceKind.trackpad,
+                    PointerDeviceKind.stylus,
+                  },
+                ),
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.symmetric(horizontal: margemLateral),
+                  itemCount: autores.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemBuilder: (_, index) => _AutorCard(
+                    autor: autores[index],
+                    largura: larguraCard,
+                    fotoAltura: fotoAltura,
+                  ),
+                ),
+              ),
             ),
+            if (autores.length > 1)
+              Padding(
+                padding: EdgeInsets.fromLTRB(margemLateral, 10, margemLateral, 0),
+                child: Text(
+                  '${autores.length} autores',
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _AutorCard extends StatelessWidget {
+  final _AutorRef autor;
+  final double largura;
+  final double fotoAltura;
+
+  const _AutorCard({
+    required this.autor,
+    required this.largura,
+    required this.fotoAltura,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final deputadoId = autor.deputadoId;
+
+    return FutureBuilder<Autor?>(
+      future: deputadoId == null ? null : _buscarDeputado(deputadoId),
+      builder: (context, snapshot) {
+        final dep = snapshot.data;
+        final nome =
+            (dep != null && dep.nome.isNotEmpty) ? dep.nome : autor.nome;
+        final partido = dep?.siglaPartido ?? '';
+        final foto = dep?.fotoUrl;
+        final temFoto = foto != null && foto.isNotEmpty;
+        final fotoLargura = largura - 16;
+
+        return Container(
+          width: largura,
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.2),
+            borderRadius: BorderRadius.circular(8),
           ),
-          if (autor.siglaPartido.isNotEmpty)
-            Text(
-              autor.siglaPartido,
-              style: const TextStyle(color: Colors.white70, fontSize: 10),
-            ),
-        ],
-      ),
+          child: Column(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: temFoto
+                    ? Image.network(
+                        foto!,
+                        width: fotoLargura,
+                        height: fotoAltura,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter,
+                        errorBuilder: (_, __, ___) => _AutorFotoFallback(
+                          largura: fotoLargura,
+                          altura: fotoAltura,
+                        ),
+                      )
+                    : _AutorFotoFallback(
+                        largura: fotoLargura,
+                        altura: fotoAltura,
+                      ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                nome.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  height: 1.4,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                partido,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 10,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
 class _AutorFotoFallback extends StatelessWidget {
-  const _AutorFotoFallback();
+  final double largura;
+  final double altura;
+
+  const _AutorFotoFallback({required this.largura, required this.altura});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 90,
-      height: 90,
+      width: largura,
+      height: altura,
       color: Colors.white24,
       child: const Icon(Icons.person, color: Colors.white70, size: 36),
     );
@@ -550,49 +954,41 @@ class _AutorFallback extends StatelessWidget {
   }
 }
 
+/// Situação do projeto: bolinha + texto, na mesma cor da faixa de status
+/// dos cards da home (corDaSituacao).
 class _SituacaoBadge extends StatelessWidget {
   final String situacao;
+  final String? codSituacao;
 
-  const _SituacaoBadge({required this.situacao});
+  const _SituacaoBadge({required this.situacao, this.codSituacao});
 
   @override
   Widget build(BuildContext context) {
-    final situacaoLower = situacao.toLowerCase();
-    final encerrada = situacaoLower.contains('arquiv') ||
-        situacaoLower.contains('retirad') ||
-        situacaoLower.contains('vetad');
+    final cor = corDaSituacao(codSituacao);
 
-    final cor = encerrada ? Colors.grey.shade600 : const Color(0xFFE3902E);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: cor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: cor, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              situacao.toUpperCase(),
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: cor,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.4,
-              ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 16,
+          height: 16,
+          decoration: BoxDecoration(color: cor, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            situacao.toUpperCase(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: cor,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.4,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -609,7 +1005,40 @@ class _HashtagText extends StatelessWidget {
       style: const TextStyle(
         fontWeight: FontWeight.w600,
         fontSize: 13,
-        color: _kGreen,
+        color: _kHashtag,
+      ),
+    );
+  }
+}
+
+/// Botão redondo com contorno (ícone de seta no topo do card).
+class _BotaoIconeCircular extends StatelessWidget {
+  final IconData icone;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  const _BotaoIconeCircular({
+    required this.icone,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onPressed,
+        radius: 20,
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.grey.shade600, width: 1.3),
+          ),
+          child: Icon(icone, size: 14, color: Colors.grey.shade700),
+        ),
       ),
     );
   }
@@ -618,7 +1047,7 @@ class _HashtagText extends StatelessWidget {
 class _SalvarButton extends StatefulWidget {
   final Post post;
 
-  const _SalvarButton({required this.post});
+  const _SalvarButton({super.key, required this.post});
 
   @override
   State<_SalvarButton> createState() => _SalvarButtonState();
@@ -654,17 +1083,18 @@ class _SalvarButtonState extends State<_SalvarButton> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        shape: BoxShape.circle,
-      ),
-      child: IconButton(
-        onPressed: _carregado ? _alternar : null,
-        tooltip: _salvo ? 'Remover dos salvos' : 'Salvar',
-        icon: Icon(
-          _salvo ? Icons.bookmark : Icons.bookmark_border,
-          color: _kGreen,
+    return Tooltip(
+      message: _salvo ? 'Remover dos salvos' : 'Salvar',
+      child: InkResponse(
+        onTap: _carregado ? _alternar : null,
+        radius: 22,
+        child: Padding(
+          padding: const EdgeInsets.all(2),
+          child: Icon(
+            _salvo ? Icons.bookmark : Icons.bookmark_border,
+            size: 30,
+            color: _salvo ? _kGreen : Colors.grey.shade600,
+          ),
         ),
       ),
     );

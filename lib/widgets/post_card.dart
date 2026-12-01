@@ -11,6 +11,55 @@ const _kHashtag = Color(0xFF899994);
 /// Largura (em dp) abaixo da qual o card usa medidas mais compactas.
 const _kLarguraCompacta = 360.0;
 
+// ── Data ──────────────────────────────────────────────────────────────────
+
+const _kMeses = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+];
+
+/// Converte datas da API (ex.: "2020-03-10T14:30" ou "2020-03-10") em
+/// "10 de março de 2020", sem a hora.
+///
+/// - Data vazia: devolve [vazio].
+/// - Formato não reconhecido: devolve o texto original, sem quebrar.
+String _formatarData(String bruto, {String vazio = 'Sem data'}) {
+  final texto = bruto.trim();
+  if (texto.isEmpty) return vazio;
+
+  String? ano;
+  int? mes;
+  int? dia;
+
+  final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(texto);
+  final br = RegExp(r'^(\d{2})/(\d{2})/(\d{4})').firstMatch(texto);
+
+  if (iso != null) {
+    ano = iso.group(1);
+    mes = int.parse(iso.group(2)!);
+    dia = int.parse(iso.group(3)!);
+  } else if (br != null) {
+    dia = int.parse(br.group(1)!);
+    mes = int.parse(br.group(2)!);
+    ano = br.group(3);
+  }
+
+  if (ano == null || mes == null || dia == null || mes < 1 || mes > 12) {
+    return texto;
+  }
+  return '$dia de ${_kMeses[mes - 1]} de $ano';
+}
+
 class PostCard extends StatefulWidget {
   final Post post;
 
@@ -213,7 +262,7 @@ class _PostCardState extends State<PostCard> {
                   children: [
                     Expanded(
                       child: Text(
-                        post.date.isEmpty ? 'Sem data' : post.date,
+                        _formatarData(post.date),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
