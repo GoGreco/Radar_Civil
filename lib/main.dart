@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'screens/home_screen.dart';
+import 'screens/landing_screen.dart';
 
 void main() {
   runApp(const RadarCivilApp());
@@ -50,7 +50,7 @@ class RadarCivilApp extends StatelessWidget {
         ),
       ),
 
-      home: const HomeScreen(),
+      home: const LandingScreen(),
     );
   }
 }

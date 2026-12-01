@@ -19,9 +19,17 @@ const _kLarguraMaxima = 640.0;
 enum _Casa { camara, senado }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.filtrosIniciais});
+  const HomeScreen({
+    super.key,
+    this.filtrosIniciais,
+    this.abrirSenado = false,
+  });
 
   final Map<dynamic, dynamic>? filtrosIniciais;
+
+  /// Quando `true`, a tela já abre na aba "Senado Federal" em vez da
+  /// aba padrão "Câmara dos Deputados".
+  final bool abrirSenado;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -38,7 +46,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final SenadoService _senadoService = SenadoService();
   final ScrollController _scroll = ScrollController();
 
-  _Casa _casaAtual = _Casa.camara;
+  late _Casa _casaAtual;
+  bool _camaraIniciado = false;
 
   List<Post> _posts = [];
   int _paginaAtual = 1;
@@ -87,7 +96,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     _scroll.addListener(_aoRolar);
-    _carregarInicial();
+
+    if (widget.abrirSenado) {
+      _casaAtual = _Casa.senado;
+      _senadoIniciado = true;
+      _carregarSenadoInicial();
+    } else {
+      _casaAtual = _Casa.camara;
+      _camaraIniciado = true;
+      _carregarInicial();
+    }
   }
 
   @override
@@ -200,6 +218,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (casa == _Casa.senado && !_senadoIniciado) {
       _senadoIniciado = true;
       _carregarSenadoInicial();
+    } else if (casa == _Casa.camara && !_camaraIniciado) {
+      _camaraIniciado = true;
+      _carregarInicial();
     }
   }
 
