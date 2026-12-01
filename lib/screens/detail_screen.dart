@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/post.dart';
 import '../models/situacao.dart';
@@ -10,24 +11,24 @@ import '../services/saved_posts_service.dart';
 import 'saved_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
-
+ 
 // Cores iguais às da tela inicial (home_screen.dart / post_card.dart)
 const _kGreen = Color(0xFF4F8F63);
 const _kLaranja = Color(0xFFFFA725);
 const _kHashtag = Color(0xFF899994);
-
+ 
 /// Em telas largas (tablet, web, desktop) o conteúdo fica centralizado com
 /// esta largura máxima, igual ao feed da home.
 const _kLarguraMaxima = 640.0;
-
+ 
 /// Largura (em dp) abaixo da qual a tela usa medidas mais compactas.
 const _kLarguraCompacta = 360.0;
-
+ 
 const _kFonteTexto = 14.0; // tamanho único do texto do PDF
 const _kAlturaLinha = 1.25; // espaçamento entre linhas
-
+ 
 // ── Data ──────────────────────────────────────────────────────────────────
-
+ 
 const _kMeses = [
   'janeiro',
   'fevereiro',
@@ -42,7 +43,7 @@ const _kMeses = [
   'novembro',
   'dezembro',
 ];
-
+ 
 /// Converte datas da API (ex.: "2020-03-10T14:30" ou "2020-03-10") em
 /// "10 de março de 2020", sem a hora.
 ///
@@ -51,14 +52,14 @@ const _kMeses = [
 String _formatarData(String bruto, {String vazio = 'Sem data'}) {
   final texto = bruto.trim();
   if (texto.isEmpty) return vazio;
-
+ 
   String? ano;
   int? mes;
   int? dia;
-
+ 
   final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(texto);
   final br = RegExp(r'^(\d{2})/(\d{2})/(\d{4})').firstMatch(texto);
-
+ 
   if (iso != null) {
     ano = iso.group(1);
     mes = int.parse(iso.group(2)!);
@@ -68,15 +69,15 @@ String _formatarData(String bruto, {String vazio = 'Sem data'}) {
     mes = int.parse(br.group(2)!);
     ano = br.group(3);
   }
-
+ 
   if (ano == null || mes == null || dia == null || mes < 1 || mes > 12) {
     return texto;
   }
   return '$dia de ${_kMeses[mes - 1]} de $ano';
 }
-
+ 
 // ── Situação (com novas tentativas) ───────────────────────────────────────
-
+ 
 /// Primeiro usa o cache da home; se a situação não veio (a requisição pode
 /// ter falhado ou estourado o tempo quando muitos cards carregam juntos),
 /// busca de novo até 3 vezes.
@@ -85,7 +86,7 @@ Future<DetalhesProposicao> _buscarSituacao(int proposicaoId) async {
     final base = await Post.buscarDetalhes(proposicaoId);
     if ((base.descricaoSituacao ?? '').trim().isNotEmpty) return base;
   } catch (_) {}
-
+ 
   for (var tentativa = 0; tentativa < 3; tentativa++) {
     try {
       final resp = await http
@@ -93,16 +94,16 @@ Future<DetalhesProposicao> _buscarSituacao(int proposicaoId) async {
             'https://dadosabertos.camara.leg.br/api/v2/proposicoes/$proposicaoId',
           ))
           .timeout(const Duration(seconds: 15));
-
+ 
       if (resp.statusCode == 200) {
         final dados = jsonDecode(resp.body)['dados'];
         final status = dados['statusProposicao'];
-
+ 
         var descricao = (status?['descricaoSituacao'] as String?)?.trim();
         if (descricao == null || descricao.isEmpty) {
           descricao = (status?['descricaoTramitacao'] as String?)?.trim();
         }
-
+ 
         if (descricao != null && descricao.isNotEmpty) {
           return DetalhesProposicao(
             urlInteiroTeor: dados['urlInteiroTeor'] as String?,
@@ -113,36 +114,36 @@ Future<DetalhesProposicao> _buscarSituacao(int proposicaoId) async {
         break; // a API respondeu, mas esse projeto não tem situação
       }
     } catch (_) {}
-
+ 
     await Future.delayed(Duration(seconds: 1 + tentativa));
   }
-
+ 
   return DetalhesProposicao();
 }
-
+ 
 // ── Autores (todos, não só os 3 principais) ───────────────────────────────
-
+ 
 class _AutorRef {
   final String nome;
   final String uri;
-
+ 
   const _AutorRef(this.nome, this.uri);
-
+ 
   /// Id do deputado, quando o autor é um deputado (e não um órgão/comissão).
   String? get deputadoId =>
       RegExp(r'/deputados/(\d+)').firstMatch(uri)?.group(1);
 }
-
+ 
 final Map<int, Future<List<_AutorRef>>> _listaAutoresCache = {};
 final Map<String, Future<Autor?>> _deputadoCache = {};
-
+ 
 Future<List<_AutorRef>> _buscarTodosAutores(int proposicaoId) {
   return _listaAutoresCache.putIfAbsent(
     proposicaoId,
     () => _carregarTodosAutores(proposicaoId),
   );
 }
-
+ 
 Future<List<_AutorRef>> _carregarTodosAutores(int proposicaoId) async {
   try {
     final resp = await http
@@ -150,18 +151,18 @@ Future<List<_AutorRef>> _carregarTodosAutores(int proposicaoId) async {
           'https://dadosabertos.camara.leg.br/api/v2/proposicoes/$proposicaoId/autores',
         ))
         .timeout(const Duration(seconds: 15));
-
+ 
     if (resp.statusCode != 200) {
       _listaAutoresCache.remove(proposicaoId);
       return [];
     }
-
+ 
     final List lista = (jsonDecode(resp.body)['dados'] as List?) ?? [];
-
+ 
     final ordenados = List.of(lista)
       ..sort((a, b) => ((a['ordemAssinatura'] ?? 999) as int)
           .compareTo((b['ordemAssinatura'] ?? 999) as int));
-
+ 
     return ordenados
         .map<_AutorRef>((a) => _AutorRef(
               (a['nome'] ?? 'Autor desconhecido').toString(),
@@ -173,7 +174,7 @@ Future<List<_AutorRef>> _carregarTodosAutores(int proposicaoId) async {
     return [];
   }
 }
-
+ 
 /// Busca foto e partido do deputado. Só é chamado quando o card do autor
 /// aparece na tela (o carrossel é preguiçoso), evitando dezenas de
 /// requisições de uma vez quando o projeto tem muitos autores.
@@ -185,7 +186,7 @@ Future<Autor?> _buscarDeputado(String deputadoId) {
             'https://dadosabertos.camara.leg.br/api/v2/deputados/$deputadoId',
           ))
           .timeout(const Duration(seconds: 15));
-
+ 
       if (resp.statusCode == 200) {
         final status = jsonDecode(resp.body)['dados']['ultimoStatus'];
         return Autor(
@@ -199,42 +200,42 @@ Future<Autor?> _buscarDeputado(String deputadoId) {
     return null;
   });
 }
-
+ 
 class DetailScreen extends StatefulWidget {
   final Post post;
-
+ 
   const DetailScreen(this.post, {super.key});
-
+ 
   @override
   State<DetailScreen> createState() => _DetailScreenState();
 }
-
+ 
 class _DetailScreenState extends State<DetailScreen> {
   Post get post => widget.post;
-
+ 
   late final Future<List<PdfParagrafo>> _futureTexto = _buscarTextoPdf();
   late final Future<List<_AutorRef>> _futureAutores =
       _buscarTodosAutores(post.id);
   late final Future<DetalhesProposicao> _futureDetalhes =
       _buscarSituacao(post.id);
-
+ 
   // ── Botão "ir para o final" ────────────────────────────────────────────
   final ScrollController _scroll = ScrollController();
   final ValueNotifier<bool> _mostrarSetaFim = ValueNotifier(false);
-
+ 
   @override
   void dispose() {
     _scroll.dispose();
     _mostrarSetaFim.dispose();
     super.dispose();
   }
-
+ 
   /// Mostra a seta enquanto ainda falta rolar bastante até o final.
   void _atualizarSetaFim() {
     final mostrar = _scroll.hasClients && _scroll.position.extentAfter > 200;
     if (mostrar != _mostrarSetaFim.value) _mostrarSetaFim.value = mostrar;
   }
-
+ 
   Future<void> _irParaOFim() async {
     if (!_scroll.hasClients) return;
     await _scroll.animateTo(
@@ -243,11 +244,11 @@ class _DetailScreenState extends State<DetailScreen> {
       curve: Curves.easeInOut,
     );
   }
-
+ 
   /// Incrementa ao voltar da tela de salvos, para o botão de salvar reler
   /// se este projeto continua salvo.
   int _versaoSalvos = 0;
-
+ 
   Future<void> _abrirSalvos() async {
     await Navigator.push(
       context,
@@ -256,16 +257,16 @@ class _DetailScreenState extends State<DetailScreen> {
     if (!mounted) return;
     setState(() => _versaoSalvos++);
   }
-
+ 
   /// Busca o urlInteiroTeor via API e abre no navegador padrão do sistema.
   Future<void> _abrirOriginal() async {
     final pdfUrl = await Post.buscarUrlInteiroTeor(post.id);
-
+ 
     if (pdfUrl == null || pdfUrl.isEmpty) {
       debugPrint('urlInteiroTeor não disponível para proposição ${post.id}');
       return;
     }
-
+ 
     if (Platform.isLinux) {
       await Process.run('xdg-open', [pdfUrl]);
     } else if (Platform.isMacOS) {
@@ -280,18 +281,31 @@ class _DetailScreenState extends State<DetailScreen> {
       }
     }
   }
-
+ 
+  /// Abre a folha de compartilhamento do sistema com título e link da proposição.
+  Future<void> _compartilhar() async {
+    final link =
+        'https://www.camara.leg.br/proposicoesWeb/fichadetramitacao?idProposicao=${post.id}';
+ 
+    await SharePlus.instance.share(
+      ShareParams(
+        text: '${post.title}\n$link',
+        subject: post.title,
+      ),
+    );
+  }
+ 
   /// Busca a URL do PDF e extrai o texto com formatação.
   Future<List<PdfParagrafo>> _buscarTextoPdf() async {
     final pdfUrl = await Post.buscarUrlInteiroTeor(post.id);
-
+ 
     if (pdfUrl == null || pdfUrl.isEmpty) return [];
-
+ 
     final response = await http.get(Uri.parse(pdfUrl));
     if (response.statusCode != 200) {
       throw Exception('Failed to download PDF: ${response.statusCode}');
     }
-
+ 
     final document = PdfDocument(inputBytes: response.bodyBytes);
     try {
       return extrairParagrafos(document);
@@ -299,13 +313,13 @@ class _DetailScreenState extends State<DetailScreen> {
       document.dispose();
     }
   }
-
+ 
   @override
   Widget build(BuildContext context) {
     final compacto = MediaQuery.sizeOf(context).width < _kLarguraCompacta;
     final margemLateral = compacto ? 12.0 : 16.0;
     final paddingCard = compacto ? 16.0 : 20.0;
-
+ 
     return NotificationListener<Notification>(
       // Reavalia a seta ao rolar e quando o conteúdo muda de tamanho
       // (por exemplo, quando o texto do PDF termina de carregar).
@@ -389,13 +403,13 @@ class _DetailScreenState extends State<DetailScreen> {
                               ),
                             );
                           }
-
+ 
                           final autores = snapshot.data ?? const <_AutorRef>[];
-
+ 
                           if (autores.isEmpty) {
                             return const _AutorFallback();
                           }
-
+ 
                           return _AutoresCarrossel(
                             autores: autores,
                             margemLateral: margemLateral,
@@ -403,7 +417,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         },
                       ),
                     ),
-
+ 
                     // ── Caixa branca com o conteúdo ──────────────────────
                     Container(
                       margin: EdgeInsets.fromLTRB(
@@ -454,6 +468,12 @@ class _DetailScreenState extends State<DetailScreen> {
                                 onPressed: _abrirOriginal,
                               ),
                               const SizedBox(width: 6),
+                              _BotaoIconeCircular(
+                                icone: Icons.share,
+                                tooltip: 'Compartilhar',
+                                onPressed: _compartilhar,
+                              ),
+                              const SizedBox(width: 6),
                               _SalvarButton(
                                 key: ValueKey(
                                     'salvar-${post.id}-$_versaoSalvos'),
@@ -461,9 +481,9 @@ class _DetailScreenState extends State<DetailScreen> {
                               ),
                             ],
                           ),
-
+ 
                           const SizedBox(height: 18),
-
+ 
                           Text(
                             post.title,
                             style: const TextStyle(
@@ -472,9 +492,9 @@ class _DetailScreenState extends State<DetailScreen> {
                               color: Color(0xFF1A1A1A),
                             ),
                           ),
-
+ 
                           const SizedBox(height: 18),
-
+ 
                           // Texto extraído do PDF (formatação mantida)
                           FutureBuilder<List<PdfParagrafo>>(
                             future: _futureTexto,
@@ -488,7 +508,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                   ),
                                 );
                               }
-
+ 
                               if (snapshot.hasError) {
                                 return Text(
                                   'Não foi possível carregar o texto original.',
@@ -498,14 +518,14 @@ class _DetailScreenState extends State<DetailScreen> {
                                   ),
                                 );
                               }
-
+ 
                               final paragrafos = snapshot.data ?? [];
                               if (paragrafos.isEmpty) {
                                 return const Text(
                                   'Texto original não disponível.',
                                 );
                               }
-
+ 
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -527,9 +547,9 @@ class _DetailScreenState extends State<DetailScreen> {
                               );
                             },
                           ),
-
+ 
                           const SizedBox(height: 12),
-
+ 
                           // Hashtags
                           Wrap(
                             spacing: 8,
@@ -539,9 +559,9 @@ class _DetailScreenState extends State<DetailScreen> {
                               if (post.ano.isNotEmpty) _HashtagText(post.ano),
                             ],
                           ),
-
+ 
                           const SizedBox(height: 18),
-
+ 
                           // Data + Voltar
                           Row(
                             children: [
@@ -580,9 +600,9 @@ class _DetailScreenState extends State<DetailScreen> {
                               ),
                             ],
                           ),
-
+ 
                           const SizedBox(height: 28),
-
+ 
                           // Ver Original
                           SizedBox(
                             width: double.infinity,
@@ -625,31 +645,31 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 }
-
+ 
 // ── Extração de PDF com formatação ────────────────────────────────────────
-
+ 
 class PdfParagrafo {
   final List<TextSpan> spans;
   final TextAlign align;
   final double indent;
   final double spaceBefore;
-
+ 
   PdfParagrafo(this.spans, this.align, this.indent, this.spaceBefore);
 }
-
+ 
 List<PdfParagrafo> extrairParagrafos(PdfDocument document) {
   final extractor = PdfTextExtractor(document);
   final porPagina = <List<TextLine>>[];
   final larguras = <double>[];
   final freq = <double, int>{};
   double minLeft = double.infinity;
-
+ 
   for (var i = 0; i < document.pages.count; i++) {
     final linhas =
         extractor.extractTextLines(startPageIndex: i, endPageIndex: i);
     porPagina.add(linhas);
     larguras.add(document.pages[i].size.width);
-
+ 
     for (final l in linhas) {
       if (l.text.trim().isEmpty) continue;
       final s = double.parse(l.fontSize.toStringAsFixed(1));
@@ -657,15 +677,15 @@ List<PdfParagrafo> extrairParagrafos(PdfDocument document) {
       if (l.bounds.left < minLeft) minLeft = l.bounds.left;
     }
   }
-
+ 
   // Tamanho de fonte mais comum = corpo do texto (usado só para detectar
   // mudanças de tamanho entre parágrafos)
   final base = freq.isEmpty
       ? 12.0
       : freq.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
-
+ 
   final resultado = <PdfParagrafo>[];
-
+ 
   var spans = <TextSpan>[];
   var align = TextAlign.left;
   var indent = 0.0;
@@ -673,32 +693,32 @@ List<PdfParagrafo> extrairParagrafos(PdfDocument document) {
   double? ultimoBottom;
   double ultimoSize = base;
   double ultimoLeft = minLeft;
-
+ 
   void fechar() {
     if (spans.isNotEmpty) {
       resultado.add(PdfParagrafo(spans, align, indent, antes));
     }
     spans = <TextSpan>[];
   }
-
+ 
   for (var p = 0; p < porPagina.length; p++) {
     final larguraPagina = larguras[p];
     ultimoBottom = null; // nova página não força novo parágrafo
-
+ 
     for (final linha in porPagina[p]) {
       if (linha.text.trim().isEmpty) continue;
-
+ 
       final size = linha.fontSize;
       final gap = ultimoBottom == null ? 0.0 : linha.bounds.top - ultimoBottom;
-
+ 
       final mudouTamanho = (size - ultimoSize).abs() > 1;
       final espacoGrande = gap > size * 0.5;
       final recuoNovo = linha.bounds.left - ultimoLeft > 10;
-
+ 
       if (spans.isNotEmpty && (mudouTamanho || espacoGrande || recuoNovo)) {
         fechar();
       }
-
+ 
       if (spans.isEmpty) {
         // Propriedades do parágrafo definidas pela primeira linha
         final centroLinha = linha.bounds.left + linha.bounds.width / 2;
@@ -711,14 +731,14 @@ List<PdfParagrafo> extrairParagrafos(PdfDocument document) {
             : ((linha.bounds.left - minLeft) * 0.5).clamp(0.0, 60.0);
         antes = resultado.isEmpty ? 0 : (gap > 0 ? 8 : 4);
       }
-
+ 
       for (final palavra in linha.wordCollection) {
         spans.add(TextSpan(
           text: '${palavra.text} ',
           style: _estilo(palavra),
         ));
       }
-
+ 
       ultimoBottom = linha.bounds.bottom;
       ultimoSize = size;
       ultimoLeft = linha.bounds.left;
@@ -727,7 +747,7 @@ List<PdfParagrafo> extrairParagrafos(PdfDocument document) {
   fechar();
   return resultado;
 }
-
+ 
 TextStyle _estilo(TextWord w) {
   final nome = w.fontName.toLowerCase();
   final negrito =
@@ -735,7 +755,7 @@ TextStyle _estilo(TextWord w) {
   final italico =
       w.fontStyle.contains(PdfFontStyle.italic) || nome.contains('italic');
   final sublinhado = w.fontStyle.contains(PdfFontStyle.underline);
-
+ 
   return GoogleFonts.montserrat(
     fontSize: _kFonteTexto,
     fontWeight: negrito ? FontWeight.bold : FontWeight.normal,
@@ -745,20 +765,20 @@ TextStyle _estilo(TextWord w) {
     color: Colors.grey.shade800,
   );
 }
-
+ 
 // ── Widgets auxiliares ────────────────────────────────────────────────────
-
+ 
 /// Carrossel horizontal com TODOS os autores do projeto.
 /// Funciona com toque, mouse (arrastar) e trackpad.
 class _AutoresCarrossel extends StatelessWidget {
   final List<_AutorRef> autores;
   final double margemLateral;
-
+ 
   const _AutoresCarrossel({
     required this.autores,
     required this.margemLateral,
   });
-
+ 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -767,11 +787,11 @@ class _AutoresCarrossel extends StatelessWidget {
         final larguraCard = (constraints.maxWidth / 3.2).clamp(96.0, 132.0);
         final fotoLargura = larguraCard - 16;
         final fotoAltura = fotoLargura * 1.1;
-
+ 
         final escala = MediaQuery.textScalerOf(context);
         final alturaTextos = escala.scale(11) * 1.4 + escala.scale(11) * 1.4;
         final alturaCard = 8 + fotoAltura + 6 + alturaTextos + 10;
-
+ 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -814,22 +834,22 @@ class _AutoresCarrossel extends StatelessWidget {
     );
   }
 }
-
+ 
 class _AutorCard extends StatelessWidget {
   final _AutorRef autor;
   final double largura;
   final double fotoAltura;
-
+ 
   const _AutorCard({
     required this.autor,
     required this.largura,
     required this.fotoAltura,
   });
-
+ 
   @override
   Widget build(BuildContext context) {
     final deputadoId = autor.deputadoId;
-
+ 
     return FutureBuilder<Autor?>(
       future: deputadoId == null ? null : _buscarDeputado(deputadoId),
       builder: (context, snapshot) {
@@ -840,7 +860,7 @@ class _AutorCard extends StatelessWidget {
         final foto = dep?.fotoUrl;
         final temFoto = foto != null && foto.isNotEmpty;
         final fotoLargura = largura - 16;
-
+ 
         return Container(
           width: largura,
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
@@ -900,13 +920,13 @@ class _AutorCard extends StatelessWidget {
     );
   }
 }
-
+ 
 class _AutorFotoFallback extends StatelessWidget {
   final double largura;
   final double altura;
-
+ 
   const _AutorFotoFallback({required this.largura, required this.altura});
-
+ 
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -917,10 +937,10 @@ class _AutorFotoFallback extends StatelessWidget {
     );
   }
 }
-
+ 
 class _AutorFallback extends StatelessWidget {
   const _AutorFallback();
-
+ 
   @override
   Widget build(BuildContext context) {
     return const Column(
@@ -943,19 +963,19 @@ class _AutorFallback extends StatelessWidget {
     );
   }
 }
-
+ 
 /// Situação do projeto: bolinha + texto, na mesma cor da faixa de status
 /// dos cards da home (corDaSituacao).
 class _SituacaoBadge extends StatelessWidget {
   final String situacao;
   final String? codSituacao;
-
+ 
   const _SituacaoBadge({required this.situacao, this.codSituacao});
-
+ 
   @override
   Widget build(BuildContext context) {
     final cor = corDaSituacao(codSituacao);
-
+ 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -982,12 +1002,12 @@ class _SituacaoBadge extends StatelessWidget {
     );
   }
 }
-
+ 
 class _HashtagText extends StatelessWidget {
   final String label;
-
+ 
   const _HashtagText(this.label);
-
+ 
   @override
   Widget build(BuildContext context) {
     return Text(
@@ -1000,19 +1020,19 @@ class _HashtagText extends StatelessWidget {
     );
   }
 }
-
+ 
 /// Botão redondo com contorno (ícone de seta no topo do card).
 class _BotaoIconeCircular extends StatelessWidget {
   final IconData icone;
   final String tooltip;
   final VoidCallback onPressed;
-
+ 
   const _BotaoIconeCircular({
     required this.icone,
     required this.tooltip,
     required this.onPressed,
   });
-
+ 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
@@ -1033,28 +1053,28 @@ class _BotaoIconeCircular extends StatelessWidget {
     );
   }
 }
-
+ 
 class _SalvarButton extends StatefulWidget {
   final Post post;
-
+ 
   const _SalvarButton({super.key, required this.post});
-
+ 
   @override
   State<_SalvarButton> createState() => _SalvarButtonState();
 }
-
+ 
 class _SalvarButtonState extends State<_SalvarButton> {
   final SavedPostsService _service = SavedPostsService();
-
+ 
   bool _salvo = false;
   bool _carregado = false;
-
+ 
   @override
   void initState() {
     super.initState();
     _carregar();
   }
-
+ 
   Future<void> _carregar() async {
     final salvo = await _service.estaSalvo(widget.post.id);
     if (!mounted) return;
@@ -1063,14 +1083,14 @@ class _SalvarButtonState extends State<_SalvarButton> {
       _carregado = true;
     });
   }
-
+ 
   Future<void> _alternar() async {
     setState(() => _salvo = !_salvo);
     final estado = await _service.alternar(widget.post);
     if (!mounted) return;
     setState(() => _salvo = estado);
   }
-
+ 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
@@ -1090,3 +1110,4 @@ class _SalvarButtonState extends State<_SalvarButton> {
     );
   }
 }
+ 
