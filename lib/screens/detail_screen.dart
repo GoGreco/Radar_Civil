@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/post.dart';
 import '../models/situacao.dart';
 import '../services/saved_posts_service.dart';
-import '../widgets/app_drawer.dart';
 import 'saved_screen.dart';
 import 'package:http/http.dart' as http;
 import 'package:syncfusion_flutter_pdf/pdf.dart';
@@ -317,319 +316,312 @@ class _DetailScreenState extends State<DetailScreen> {
         return false;
       },
       child: Scaffold(
-      backgroundColor: _kGreen,
-      endDrawer: const AppDrawer(),
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
         backgroundColor: _kGreen,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: true,
-        leadingWidth: 96,
-        leading: Builder(
-          builder: (context) => Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.arrow_back),
-                tooltip: 'Voltar',
-                onPressed: () => Navigator.pop(context),
-              ),
-              IconButton(
-                icon: const Icon(Icons.menu),
-                tooltip: 'Menu',
-                onPressed: () => Scaffold.of(context).openEndDrawer(),
-              ),
-            ],
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          backgroundColor: _kGreen,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: true,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Voltar',
+            onPressed: () => Navigator.pop(context),
+          ),
+          title: const Text(
+            'RADAR CIVIL',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1,
+            ),
+          ),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.bookmark),
+              tooltip: 'Salvos',
+              onPressed: _abrirSalvos,
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+        floatingActionButton: ValueListenableBuilder<bool>(
+          valueListenable: _mostrarSetaFim,
+          builder: (context, mostrar, child) => AnimatedOpacity(
+            opacity: mostrar ? 1 : 0,
+            duration: const Duration(milliseconds: 200),
+            child: IgnorePointer(ignoring: !mostrar, child: child),
+          ),
+          child: FloatingActionButton.small(
+            heroTag: null,
+            backgroundColor: _kLaranja,
+            foregroundColor: Colors.black87,
+            elevation: 2,
+            tooltip: 'Ir para o final',
+            onPressed: _irParaOFim,
+            child: const Icon(Icons.keyboard_arrow_down, size: 28),
           ),
         ),
-        title: const Text(
-          'RADAR CIVIL',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            letterSpacing: 1,
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.bookmark),
-            tooltip: 'Salvos',
-            onPressed: _abrirSalvos,
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      floatingActionButton: ValueListenableBuilder<bool>(
-        valueListenable: _mostrarSetaFim,
-        builder: (context, mostrar, child) => AnimatedOpacity(
-          opacity: mostrar ? 1 : 0,
-          duration: const Duration(milliseconds: 200),
-          child: IgnorePointer(ignoring: !mostrar, child: child),
-        ),
-        child: FloatingActionButton.small(
-          heroTag: null,
-          backgroundColor: _kLaranja,
-          foregroundColor: Colors.black87,
-          elevation: 2,
-          tooltip: 'Ir para o final',
-          onPressed: _irParaOFim,
-          child: const Icon(Icons.keyboard_arrow_down, size: 28),
-        ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          controller: _scroll,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _kLarguraMaxima),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // ── Autores (carrossel com todos) ────────────────────
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12, bottom: 16),
-                    child: FutureBuilder<List<_AutorRef>>(
-                      future: _futureAutores,
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return const SizedBox(
-                            height: 130,
-                            child: Center(
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
+        body: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _kLarguraMaxima),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // ── Autores (carrossel com todos) ────────────────────
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12, bottom: 16),
+                      child: FutureBuilder<List<_AutorRef>>(
+                        future: _futureAutores,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return const SizedBox(
+                              height: 130,
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                ),
                               ),
-                            ),
+                            );
+                          }
+
+                          final autores = snapshot.data ?? const <_AutorRef>[];
+
+                          if (autores.isEmpty) {
+                            return const _AutorFallback();
+                          }
+
+                          return _AutoresCarrossel(
+                            autores: autores,
+                            margemLateral: margemLateral,
                           );
-                        }
-
-                        final autores = snapshot.data ?? const <_AutorRef>[];
-
-                        if (autores.isEmpty) {
-                          return const _AutorFallback();
-                        }
-
-                        return _AutoresCarrossel(
-                          autores: autores,
-                          margemLateral: margemLateral,
-                        );
-                      },
+                        },
+                      ),
                     ),
-                  ),
 
-                  // ── Caixa branca com o conteúdo ──────────────────────
-                  Container(
-                    margin: EdgeInsets.fromLTRB(
-                      margemLateral,
-                      0,
-                      margemLateral,
-                      24,
-                    ),
-                    padding: EdgeInsets.all(paddingCard),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black12,
-                          blurRadius: 8,
-                          offset: Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Situação + ver original + salvar
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FutureBuilder<DetalhesProposicao>(
-                                future: _futureDetalhes,
-                                builder: (context, snapshot) {
-                                  final detalhes = snapshot.data;
-                                  final situacao = detalhes?.descricaoSituacao;
-                                  if (situacao == null || situacao.isEmpty) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return _SituacaoBadge(
-                                    situacao: situacao,
-                                    codSituacao: detalhes?.codSituacao,
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            _BotaoIconeCircular(
-                              icone: Icons.north_east,
-                              tooltip: 'Ver original',
-                              onPressed: _abrirOriginal,
-                            ),
-                            const SizedBox(width: 6),
-                            _SalvarButton(
-                              key: ValueKey('salvar-${post.id}-$_versaoSalvos'),
-                              post: post,
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 18),
-
-                        Text(
-                          post.title,
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFF1A1A1A),
+                    // ── Caixa branca com o conteúdo ──────────────────────
+                    Container(
+                      margin: EdgeInsets.fromLTRB(
+                        margemLateral,
+                        0,
+                        margemLateral,
+                        24,
+                      ),
+                      padding: EdgeInsets.all(paddingCard),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black12,
+                            blurRadius: 8,
+                            offset: Offset(0, 3),
                           ),
-                        ),
-
-                        const SizedBox(height: 18),
-
-                        // Texto extraído do PDF (formatação mantida)
-                        FutureBuilder<List<PdfParagrafo>>(
-                          future: _futureTexto,
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState ==
-                                ConnectionState.waiting) {
-                              return const Padding(
-                                padding: EdgeInsets.symmetric(vertical: 16),
-                                child: Center(
-                                  child: CircularProgressIndicator(),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Situação + ver original + salvar
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FutureBuilder<DetalhesProposicao>(
+                                  future: _futureDetalhes,
+                                  builder: (context, snapshot) {
+                                    final detalhes = snapshot.data;
+                                    final situacao =
+                                        detalhes?.descricaoSituacao;
+                                    if (situacao == null || situacao.isEmpty) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return _SituacaoBadge(
+                                      situacao: situacao,
+                                      codSituacao: detalhes?.codSituacao,
+                                    );
+                                  },
                                 ),
-                              );
-                            }
+                              ),
+                              const SizedBox(width: 10),
+                              _BotaoIconeCircular(
+                                icone: Icons.north_east,
+                                tooltip: 'Ver original',
+                                onPressed: _abrirOriginal,
+                              ),
+                              const SizedBox(width: 6),
+                              _SalvarButton(
+                                key: ValueKey(
+                                    'salvar-${post.id}-$_versaoSalvos'),
+                                post: post,
+                              ),
+                            ],
+                          ),
 
-                            if (snapshot.hasError) {
-                              return Text(
-                                'Não foi possível carregar o texto original.',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.red.shade700,
-                                ),
-                              );
-                            }
+                          const SizedBox(height: 18),
 
-                            final paragrafos = snapshot.data ?? [];
-                            if (paragrafos.isEmpty) {
-                              return const Text(
-                                'Texto original não disponível.',
-                              );
-                            }
+                          Text(
+                            post.title,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF1A1A1A),
+                            ),
+                          ),
 
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (final p in paragrafos)
-                                  Padding(
-                                    padding: EdgeInsets.only(
-                                      left: p.indent,
-                                      top: p.spaceBefore,
-                                    ),
-                                    child: SizedBox(
-                                      width: double.infinity,
-                                      child: Text.rich(
-                                        TextSpan(children: p.spans),
-                                        textAlign: p.align,
+                          const SizedBox(height: 18),
+
+                          // Texto extraído do PDF (formatação mantida)
+                          FutureBuilder<List<PdfParagrafo>>(
+                            future: _futureTexto,
+                            builder: (context, snapshot) {
+                              if (snapshot.connectionState ==
+                                  ConnectionState.waiting) {
+                                return const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 16),
+                                  child: Center(
+                                    child: CircularProgressIndicator(),
+                                  ),
+                                );
+                              }
+
+                              if (snapshot.hasError) {
+                                return Text(
+                                  'Não foi possível carregar o texto original.',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: Colors.red.shade700,
+                                  ),
+                                );
+                              }
+
+                              final paragrafos = snapshot.data ?? [];
+                              if (paragrafos.isEmpty) {
+                                return const Text(
+                                  'Texto original não disponível.',
+                                );
+                              }
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (final p in paragrafos)
+                                    Padding(
+                                      padding: EdgeInsets.only(
+                                        left: p.indent,
+                                        top: p.spaceBefore,
+                                      ),
+                                      child: SizedBox(
+                                        width: double.infinity,
+                                        child: Text.rich(
+                                          TextSpan(children: p.spans),
+                                          textAlign: p.align,
+                                        ),
                                       ),
                                     ),
+                                ],
+                              );
+                            },
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          // Hashtags
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 2,
+                            children: [
+                              if (post.tipo.isNotEmpty) _HashtagText(post.tipo),
+                              if (post.ano.isNotEmpty) _HashtagText(post.ano),
+                            ],
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          // Data + Voltar
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _formatarData(
+                                    post.date,
+                                    vazio: 'Data não informada',
                                   ),
-                              ],
-                            );
-                          },
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // Hashtags
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 2,
-                          children: [
-                            if (post.tipo.isNotEmpty) _HashtagText(post.tipo),
-                            if (post.ano.isNotEmpty) _HashtagText(post.ano),
-                          ],
-                        ),
-
-                        const SizedBox(height: 18),
-
-                        // Data + Voltar
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _formatarData(post.date, vazio: 'Data não informada'),
-                                style: const TextStyle(
-                                  fontStyle: FontStyle.italic,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.black87,
+                                  style: const TextStyle(
+                                    fontStyle: FontStyle.italic,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.black87,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                backgroundColor: _kHashtag,
-                                foregroundColor: Colors.black87,
-                                minimumSize: const Size(0, 36),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 32,
-                                  vertical: 8,
+                              const SizedBox(width: 12),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  backgroundColor: _kHashtag,
+                                  foregroundColor: Colors.black87,
+                                  minimumSize: const Size(0, 36),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 32,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
                                 ),
+                                onPressed: () => Navigator.pop(context),
+                                child: const Text(
+                                  'Voltar',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 28),
+
+                          // Ver Original
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _kLaranja,
+                                foregroundColor: Colors.black87,
+                                elevation: 0,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                               ),
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text(
-                                'Voltar',
-                                style: TextStyle(fontWeight: FontWeight.bold),
+                              onPressed: _abrirOriginal,
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'Ver Original',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.bold),
+                                  ),
+                                  SizedBox(width: 6),
+                                  Icon(Icons.north_east, size: 16),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
-
-                        const SizedBox(height: 28),
-
-                        // Ver Original
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _kLaranja,
-                              foregroundColor: Colors.black87,
-                              elevation: 0,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                            onPressed: _abrirOriginal,
-                            child: const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  'Ver Original',
-                                  style: TextStyle(fontWeight: FontWeight.bold),
-                                ),
-                                SizedBox(width: 6),
-                                Icon(Icons.north_east, size: 16),
-                              ],
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 }
@@ -809,7 +801,8 @@ class _AutoresCarrossel extends StatelessWidget {
             ),
             if (autores.length > 1)
               Padding(
-                padding: EdgeInsets.fromLTRB(margemLateral, 10, margemLateral, 0),
+                padding:
+                    EdgeInsets.fromLTRB(margemLateral, 10, margemLateral, 0),
                 child: Text(
                   '${autores.length} autores',
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
@@ -861,7 +854,7 @@ class _AutorCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 child: temFoto
                     ? Image.network(
-                        foto!,
+                        foto,
                         width: fotoLargura,
                         height: fotoAltura,
                         fit: BoxFit.cover,
