@@ -39,6 +39,7 @@ dependencies:
   url_launcher: ^6.3.2
   syncfusion_flutter_pdf: ^26.0.0
   google_fonts: ^8.2.1
+  flutter_svg: ^2.0.10
 
 dev_dependencies:
   flutter_test:
@@ -66,8 +67,8 @@ flutter:
     - assets/images/logo.png
     - assets/images/icon_senado.png
     - assets/images/icon_camara.png
-    - assets/images/arco_esquerdo.png
-    - assets/images/arco_direito.png
+    - assets/images/arco_esquerdo.svg
+    - assets/images/arco_direito.svg
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

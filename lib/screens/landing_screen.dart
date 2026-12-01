@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'about_screen.dart';
 import 'home_screen.dart';
 
@@ -59,11 +60,6 @@ class LandingScreen extends StatelessWidget {
                                     _abrirFeed(context, senado: true),
                               ),
                               const _LinhaPontilhada(),
-                              Image.asset(
-                                'assets/images/arco_esquerdo.png',
-                                width: double.infinity,
-                                fit: BoxFit.fitWidth,
-                              ),
                             ],
                           ),
                         ),
@@ -78,16 +74,36 @@ class LandingScreen extends StatelessWidget {
                                     _abrirFeed(context, senado: false),
                               ),
                               const _LinhaPontilhada(),
-                              Image.asset(
-                                'assets/images/arco_direito.png',
-                                width: double.infinity,
-                                fit: BoxFit.fitWidth,
-                              ),
                             ],
                           ),
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Center(
+                          child: SvgPicture.asset(
+                            'assets/images/arco_esquerdo.svg',
+                            width: 200,
+                            height: 46,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: SvgPicture.asset(
+                            'assets/images/arco_direito.svg',
+                            width: 200,
+                            height: 46,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
