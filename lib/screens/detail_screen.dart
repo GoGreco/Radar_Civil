@@ -201,9 +201,6 @@ Future<Autor?> _buscarDeputado(String deputadoId) {
   });
 }
 
-const _kFonteTexto = 14.0; // tamanho único do texto do PDF
-const _kAlturaLinha = 1.25; // espaçamento entre linhas
-
 class DetailScreen extends StatefulWidget {
   final Post post;
 
