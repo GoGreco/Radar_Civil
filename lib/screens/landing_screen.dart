@@ -54,6 +54,19 @@ class LandingScreen extends StatelessWidget {
                           child: Column(
                             children: [
                               _PortaCard(
+                                icone: 'assets/images/icon_camara.png',
+                                rotulo: 'Câmara dos\nDeputados',
+                                onTap: () =>
+                                    _abrirFeed(context, senado: false),
+                              ),
+                              const _LinhaPontilhada(),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _PortaCard(
                                 icone: 'assets/images/icon_senado.png',
                                 rotulo: 'Senado\nFederal',
                                 onTap: () =>
@@ -64,19 +77,7 @@ class LandingScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              _PortaCard(
-                                icone: 'assets/images/icon_camara.png',
-                                rotulo: 'Câmara dos\nDeputados',
-                                onTap: () =>
-                                    _abrirFeed(context, senado: false),
-                              ),
-                              const _LinhaPontilhada(),
-                            ],
-                          ),
-                        ),
+                        
                       ],
                     ),
                   ),

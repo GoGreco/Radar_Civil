@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/materia_senado.dart';
+import '../utils/date_formatter.dart';
 
 const _kGreen = Color(0xFF4F8F63);
 const _kLaranja = Color(0xFFFFA725);
@@ -107,9 +108,7 @@ class SenadoCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  materia.dataApresentacao.isEmpty
-                      ? 'Sem data'
-                      : materia.dataApresentacao,
+                    formatarData(materia.dataApresentacao),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
