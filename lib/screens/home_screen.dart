@@ -128,20 +128,33 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ── Dados (Câmara) ───────────────────────────────────────────────────────
 
-  Future<List<Post>> _buscarPagina(int pagina) async {
-    final dados = await _camaraService.getProposicoes(
-      tipo: filtroTipo,
-      ano: filtroAno,
-      numero: filtroNumero,
-      deputado: filtroDeputado,
-      partido: filtroPartido,
-      codTema: filtroTema,
-      codSituacao: filtroSituacao,
-      pagina: pagina,
-      itens: _itensPorPagina,
-    );
+  Future<_PaginaPosts> _buscarPagina(int pagina) async {
+    var paginaConsultada = pagina;
 
-    return dados.map<Post>((item) => Post.fromApi(item)).toList();
+    while (true) {
+      final resultado = await _camaraService.getProposicoesPagina(
+        tipo: filtroTipo,
+        ano: filtroAno,
+        numero: filtroNumero,
+        deputado: filtroDeputado,
+        partido: filtroPartido,
+        codTema: filtroTema,
+        codSituacao: filtroSituacao,
+        pagina: paginaConsultada,
+        itens: _itensPorPagina,
+      );
+        final posts = resultado.dados.map<Post>((item) => Post.fromApi(item)).toList();
+
+      if (filtroSituacao == null || posts.isNotEmpty || !resultado.temMais) {
+        return _PaginaPosts(
+          posts: posts,
+          pagina: paginaConsultada,
+          temMais: resultado.temMais,
+        );
+      }
+
+      paginaConsultada++;
+    }
   }
 
   Future<void> _carregarInicial() async {
@@ -154,13 +167,13 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      final posts = await _buscarPagina(1);
+      final pagina = await _buscarPagina(1);
 
       if (!mounted || geracao != _geracao) return;
       setState(() {
-        _posts = posts;
-        _paginaAtual = 1;
-        _temMais = posts.length >= _itensPorPagina;
+        _posts = pagina.posts;
+        _paginaAtual = pagina.pagina;
+        _temMais = pagina.temMais;
         _carregandoInicial = false;
       });
     } catch (_) {
@@ -188,13 +201,13 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _carregandoMais = true);
 
     try {
-      final novosPosts = await _buscarPagina(proximaPagina);
+      final pagina = await _buscarPagina(proximaPagina);
 
       if (!mounted || geracao != _geracao) return;
       setState(() {
-        _posts = [..._posts, ...novosPosts];
-        _paginaAtual = proximaPagina;
-        _temMais = novosPosts.length >= _itensPorPagina;
+        _posts = [..._posts, ...pagina.posts];
+        _paginaAtual = pagina.pagina;
+        _temMais = pagina.temMais;
         _carregandoMais = false;
       });
     } catch (_) {
@@ -472,7 +485,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
                     itemCount: filtros.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
                     itemBuilder: (context, index) => _FiltroChip(
                       label: filtros[index].label,
                       onRemove: filtros[index].onRemove,
@@ -794,6 +807,18 @@ class _FiltroAtivoHome {
   final VoidCallback onRemove;
 
   _FiltroAtivoHome(this.label, this.onRemove);
+}
+
+class _PaginaPosts {
+  final List<Post> posts;
+  final int pagina;
+  final bool temMais;
+
+  const _PaginaPosts({
+    required this.posts,
+    required this.pagina,
+    required this.temMais,
+  });
 }
 
 class _FiltroChip extends StatelessWidget {

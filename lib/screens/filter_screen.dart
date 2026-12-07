@@ -82,7 +82,6 @@ class _FilterSheetState extends State<_FilterSheet> {
   String? selectedTipo;
   String? selectedAno;
   String? selectedTema;
-  String? selectedSituacao;
 
   List<String> tipos = [];
   List<String> anos = [];
@@ -93,7 +92,6 @@ class _FilterSheetState extends State<_FilterSheet> {
   bool _ativosExpanded = true;
   bool _anoExpanded = false;
   bool _temaExpanded = false;
-  bool _situacaoExpanded = false;
   bool _tipoExpanded = true;
 
   static const _labelStyle = TextStyle(
@@ -117,7 +115,6 @@ class _FilterSheetState extends State<_FilterSheet> {
     selectedTipo = initial['tipo'] as String?;
     selectedAno = initial['ano'] as String?;
     selectedTema = initial['tema'] as String?;
-    selectedSituacao = initial['situacao'] as String?;
 
     _carregarDados();
   }
@@ -210,17 +207,6 @@ class _FilterSheetState extends State<_FilterSheet> {
         setState(() => selectedTema = null);
       }));
     }
-
-    if (selectedSituacao != null) {
-      final nome = situacoes.firstWhere(
-        (situacao) => situacao['cod'] == selectedSituacao,
-        orElse: () => const {},
-      )['nome'];
-      lista.add(_FiltroAtivo(nome ?? 'Situação', () {
-        setState(() => selectedSituacao = null);
-      }));
-    }
-
     return lista;
   }
 
@@ -230,10 +216,6 @@ class _FilterSheetState extends State<_FilterSheet> {
       orElse: () => const {},
     );
 
-    final situacaoSelecionada = situacoes.firstWhere(
-      (situacao) => situacao['cod'] == selectedSituacao,
-      orElse: () => const {},
-    );
 
     Navigator.pop(context, {
       'tipo': selectedTipo,
@@ -243,8 +225,6 @@ class _FilterSheetState extends State<_FilterSheet> {
       'partido': _partidoController.text.trim(),
       'tema': selectedTema,
       'temaNome': temaSelecionado['nome'],
-      'situacao': selectedSituacao,
-      'situacaoNome': situacaoSelecionada['nome'],
     });
   }
 
@@ -412,34 +392,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                               .toList(),
                         ),
                       ),
-
-                    Divider(height: 1, color: Colors.grey.shade300),
-                    _sectionHeader(
-                      'SITUAÇÃO',
-                      _situacaoExpanded,
-                      () => setState(
-                          () => _situacaoExpanded = !_situacaoExpanded),
-                    ),
-                    if (_situacaoExpanded)
-                      SizedBox(
-                        height: 220,
-                        child: ListView(
-                          shrinkWrap: true,
-                          children: situacoes
-                              .map((situacao) => _OptionRow(
-                                    label: situacao['nome'] ?? '',
-                                    selected:
-                                        selectedSituacao == situacao['cod'],
-                                    onTap: () => setState(() {
-                                      selectedSituacao =
-                                          selectedSituacao == situacao['cod']
-                                              ? null
-                                              : situacao['cod'];
-                                    }),
-                                  ))
-                              .toList(),
-                        ),
-                      ),
+                    
 
                     Divider(height: 1, color: Colors.grey.shade300),
                     _sectionHeader(

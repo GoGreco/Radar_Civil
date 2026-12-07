@@ -2,8 +2,15 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'local_cache.dart';
-class CamaraService {
 
+class ProposicoesPagina {
+  final List<dynamic> dados;
+  final bool temMais;
+
+  const ProposicoesPagina({required this.dados, required this.temMais});
+}
+
+class CamaraService {
   static const String baseUrl =
       "https://dadosabertos.camara.leg.br/api/v2";
 
@@ -51,6 +58,28 @@ class CamaraService {
     String? codSituacao,
     int pagina = 1,
     int itens = 20,
+  }) async => (await getProposicoesPagina(
+    tipo: tipo,
+    ano: ano,
+    numero: numero,
+    deputado: deputado,
+    partido: partido,
+    codTema: codTema,
+    codSituacao: codSituacao,
+    pagina: pagina,
+    itens: itens,
+  )).dados;
+
+  Future<ProposicoesPagina> getProposicoesPagina({
+    String? tipo,
+    String? ano,
+    String? numero,
+    String? deputado,
+    String? partido,
+    String? codTema,
+    String? codSituacao,
+    int pagina = 1,
+    int itens = 20,
   }) async {
     final normalizedPage = pagina < 1 ? 1 : pagina;
     final normalizedItems = itens.clamp(1, 100);
@@ -67,11 +96,22 @@ class CamaraService {
       if (deputado?.isNotEmpty == true) 'autor': deputado!,
       if (partido?.isNotEmpty == true) 'siglaPartidoAutor': partido!,
       if (codTema?.isNotEmpty == true) 'codTema': codTema!,
-      if (codSituacao?.isNotEmpty == true) 'codSituacao': codSituacao!,
     };
-    final cacheKey = 'proposicoes:${_canonicalQuery(query)}';
+    final filtroSituacao = codSituacao?.isNotEmpty == true
+        ? '&codSituacao=${Uri.encodeQueryComponent(codSituacao!)}'
+        : '';
+    final versaoCacheSituacao = codSituacao?.isNotEmpty == true
+      ? 'situacao-v2:'
+      : '';
+    final cacheKey =
+      'proposicoes:$versaoCacheSituacao${_canonicalQuery(query)}$filtroSituacao';
     final cache = await _localCache;
-    final cached = await _readFreshList(cache, cacheKey, _proposicoesTtl);
+    final cached = await _readFreshProposicoesPagina(
+      cache,
+      cacheKey,
+      _proposicoesTtl,
+      normalizedItems,
+    );
     if (cached != null) {
       return cached;
     }
@@ -93,16 +133,95 @@ class CamaraService {
         throw const FormatException('Resposta de proposições inválida');
       }
 
-      final result = List<dynamic>.from(dados);
-      await _writeJson(cache, cacheKey, result);
-      return result;
+      final temMais = dados.length >= normalizedItems;
+      var result = List<dynamic>.from(dados);
+      if (codSituacao?.isNotEmpty == true) {
+        final situacoes = await Future.wait(
+          result.map((item) async {
+            if (item is! Map || item['id'] == null) return null;
+            final id = int.tryParse(item['id'].toString());
+            if (id == null) return null;
+            return _buscarCodSituacao(id);
+          }),
+        );
+        result = [
+          for (var index = 0; index < result.length; index++)
+            if (situacoes[index] == codSituacao) result[index],
+        ];
+      }
+
+      final paginaResultante = ProposicoesPagina(
+        dados: result,
+        temMais: temMais,
+      );
+      await _writeJson(cache, cacheKey, {'dados': result, 'temMais': temMais});
+      return paginaResultante;
     } catch (error) {
-      final stale = await _readCachedList(cache, cacheKey);
+      final stale = await _readCachedProposicoesPagina(
+        cache,
+        cacheKey,
+        normalizedItems,
+      );
       if (stale != null) {
         return stale;
       }
       throw Exception('Não foi possível carregar proposições: $error');
     }
+  }
+
+  Future<String?> _buscarCodSituacao(int proposicaoId) async {
+    final uri = Uri.parse('$baseUrl/proposicoes/$proposicaoId');
+    final response = await _client
+        .get(uri, headers: {'accept': 'application/json'})
+        .timeout(const Duration(seconds: 15));
+
+    if (response.statusCode != 200) {
+      throw Exception(
+        'Erro ao carregar situação da proposição (${response.statusCode})',
+      );
+    }
+
+    final decoded = jsonDecode(response.body);
+    final dados = decoded['dados'];
+    if (dados is! Map) return null;
+    final status = dados['statusProposicao'];
+    if (status is! Map) return null;
+    return status['codSituacao']?.toString();
+  }
+
+  Future<ProposicoesPagina?> _readFreshProposicoesPagina(
+    LocalCache cache,
+    String key,
+    Duration ttl,
+    int itens,
+  ) async {
+    final envelope = await _readCached(cache, key);
+    if (!_isFresh(envelope, ttl)) return null;
+    return _decodeProposicoesPagina(envelope['data'], itens);
+  }
+
+  Future<ProposicoesPagina?> _readCachedProposicoesPagina(
+    LocalCache cache,
+    String key,
+    int itens,
+  ) async {
+    final envelope = await _readCached(cache, key);
+    if (envelope is! Map) return null;
+    return _decodeProposicoesPagina(envelope['data'], itens);
+  }
+
+  ProposicoesPagina? _decodeProposicoesPagina(dynamic data, int itens) {
+    if (data is Map && data['dados'] is List && data['temMais'] is bool) {
+      return ProposicoesPagina(
+        dados: List<dynamic>.from(data['dados'] as List),
+        temMais: data['temMais'] as bool,
+      );
+    }
+    if (data is List) {
+      final dados = List<dynamic>.from(data);
+      return ProposicoesPagina(dados: dados, temMais: dados.length >= itens);
+    }
+    return null;
   }
 
   Future<List<String>> getTiposProposicao() async {
@@ -262,12 +381,6 @@ class CamaraService {
       await cache.remove(key);
       return null;
     }
-  }
-
-  Future<List<dynamic>?> _readCachedList(LocalCache cache, String key) async {
-    final envelope = await _readCached(cache, key);
-    final data = envelope is Map ? envelope['data'] : null;
-    return data is List ? List<dynamic>.from(data) : null;
   }
 
   Future<List<dynamic>?> _readFreshList(
