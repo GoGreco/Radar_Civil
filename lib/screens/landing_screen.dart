@@ -77,34 +77,32 @@ class LandingScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Stack(
-                    alignment: Alignment.bottomCenter,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Center(
-                              child: SvgPicture.asset(
-                                'assets/images/arco_esquerdo.svg',
-                                width: 150,
-                                height: 34,
-                                fit: BoxFit.contain,
-                              ),
-                            ),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: SvgPicture.asset(
+                            'assets/images/arco_esquerdo.svg',
+                            width: 150,
+                            height: 34,
+                            fit: BoxFit.contain,
                           ),
-                          Expanded(
-                            child: Center(
-                              child: SvgPicture.asset(
-                                'assets/images/arco_direito.svg',
-                                width: 150,
-                                height: 34,
-                                fit: BoxFit.contain,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                       const _TorresCongresso(),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: SvgPicture.asset(
+                            'assets/images/arco_direito.svg',
+                            width: 150,
+                            height: 34,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ],
