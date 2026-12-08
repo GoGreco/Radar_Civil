@@ -15,9 +15,7 @@ class LandingScreen extends StatelessWidget {
   void _abrirFeed(BuildContext context, {required bool senado}) {
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => HomeScreen(abrirSenado: senado),
-      ),
+      MaterialPageRoute(builder: (_) => HomeScreen(abrirSenado: senado)),
     );
   }
 
@@ -56,8 +54,7 @@ class LandingScreen extends StatelessWidget {
                               _PortaCard(
                                 icone: 'assets/images/icon_camara.png',
                                 rotulo: 'Câmara dos\nDeputados',
-                                onTap: () =>
-                                    _abrirFeed(context, senado: false),
+                                onTap: () => _abrirFeed(context, senado: false),
                               ),
                               const _LinhaPontilhada(),
                             ],
@@ -69,41 +66,45 @@ class LandingScreen extends StatelessWidget {
                               _PortaCard(
                                 icone: 'assets/images/icon_senado.png',
                                 rotulo: 'Senado\nFederal',
-                                onTap: () =>
-                                    _abrirFeed(context, senado: true),
+                                onTap: () => _abrirFeed(context, senado: true),
                               ),
                               const _LinhaPontilhada(),
                             ],
                           ),
                         ),
                         const SizedBox(width: 16),
-                        
                       ],
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Row(
+                  Stack(
+                    alignment: Alignment.bottomCenter,
                     children: [
-                      Expanded(
-                        child: Center(
-                          child: SvgPicture.asset(
-                            'assets/images/arco_esquerdo.svg',
-                            width: 200,
-                            height: 46,
-                            fit: BoxFit.contain,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Center(
+                              child: SvgPicture.asset(
+                                'assets/images/arco_esquerdo.svg',
+                                width: 200,
+                                height: 46,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Center(
-                          child: SvgPicture.asset(
-                            'assets/images/arco_direito.svg',
-                            width: 200,
-                            height: 46,
-                            fit: BoxFit.contain,
+                          Expanded(
+                            child: Center(
+                              child: SvgPicture.asset(
+                                'assets/images/arco_direito.svg',
+                                width: 200,
+                                height: 46,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
+                      const _TorresCongresso(),
                     ],
                   ),
                 ],
@@ -280,4 +281,48 @@ class _BotaoComoFunciona extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Silhueta simplificada das duas torres gêmeas do Palácio do Congresso
+/// Nacional, entre a cúpula do Senado e o prato da Câmara.
+class _TorresCongresso extends StatelessWidget {
+  const _TorresCongresso();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox(
+      width: 56,
+      height: 116,
+      child: CustomPaint(painter: _TorresPainter()),
+    );
+  }
+}
+
+class _TorresPainter extends CustomPainter {
+  const _TorresPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = Colors.white;
+    const gap = 8.0;
+    const raio = Radius.circular(3);
+    final larguraTorre = (size.width - gap) / 2;
+
+    final torreEsquerda = RRect.fromRectAndCorners(
+      Rect.fromLTWH(0, 0, larguraTorre, size.height),
+      topLeft: raio,
+      topRight: raio,
+    );
+    final torreDireita = RRect.fromRectAndCorners(
+      Rect.fromLTWH(larguraTorre + gap, 0, larguraTorre, size.height),
+      topLeft: raio,
+      topRight: raio,
+    );
+
+    canvas.drawRRect(torreEsquerda, paint);
+    canvas.drawRRect(torreDireita, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TorresPainter oldDelegate) => false;
 }
