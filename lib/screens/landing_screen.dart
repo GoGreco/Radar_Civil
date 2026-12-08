@@ -86,8 +86,8 @@ class LandingScreen extends StatelessWidget {
                             child: Center(
                               child: SvgPicture.asset(
                                 'assets/images/arco_esquerdo.svg',
-                                width: 200,
-                                height: 46,
+                                width: 150,
+                                height: 34,
                                 fit: BoxFit.contain,
                               ),
                             ),
@@ -96,8 +96,8 @@ class LandingScreen extends StatelessWidget {
                             child: Center(
                               child: SvgPicture.asset(
                                 'assets/images/arco_direito.svg',
-                                width: 200,
-                                height: 46,
+                                width: 150,
+                                height: 34,
                                 fit: BoxFit.contain,
                               ),
                             ),
